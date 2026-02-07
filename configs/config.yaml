@@ -1,0 +1,41 @@
+# Configuration for Protein Function Prediction
+# Optimized for RTX 4060 8GB
+
+model:
+  name: "facebook/esm2_t33_650M_UR50D"
+  max_length: 1022  # ESM2 max length
+  embedding_dim: 1280
+
+training:
+  batch_size: 4  # Small batch for 8GB VRAM
+  gradient_accumulation_steps: 8
+  learning_rate: 1.0e-4
+  weight_decay: 0.01
+  epochs: 10
+  warmup_ratio: 0.1
+  fp16: true  # Enable mixed precision for memory efficiency
+
+data:
+  # Subset of SwissProt for lightweight training
+  train_size: 5000
+  val_size: 500
+  test_size: 500
+  min_go_count: 50  # Minimum annotations per GO term
+  max_seq_length: 512  # Truncate for memory efficiency
+  
+  # GO sub-ontologies
+  ontologies:
+    - "molecular_function"  # MF
+    - "biological_process"  # BP
+    - "cellular_component"  # CC
+
+output:
+  model_dir: "models/"
+  results_dir: "results/"
+  log_dir: "logs/"
+
+# Hardware optimization
+hardware:
+  device: "cuda"
+  num_workers: 4
+  pin_memory: true

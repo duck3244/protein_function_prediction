@@ -1,0 +1,26 @@
+# ESM2 Protein Function Prediction Project
+# Optimized for Ubuntu 22.04 + RTX 4060 8GB
+
+# Core ML/DL
+torch>=2.0.0
+transformers>=4.30.0
+accelerate>=0.20.0
+
+# Data processing
+pandas>=2.0.0
+numpy>=1.24.0
+scikit-learn>=1.3.0
+biopython>=1.81
+
+# GO Ontology
+obonet>=1.0.0
+networkx>=3.1
+
+# Visualization
+matplotlib>=3.7.0
+seaborn>=0.12.0
+tqdm>=4.65.0
+
+# Utilities
+requests>=2.31.0
+PyYAML>=6.0
