@@ -23,6 +23,7 @@ def evaluate(
     model_type: str = "simple",
     model_name: str = "facebook/esm2_t33_650M_UR50D",
     batch_size: int = 4,
+    threshold: float = 0.5,
     device: str = "cuda"
 ):
     """
@@ -71,7 +72,7 @@ def evaluate(
             
             outputs = model(input_ids, attention_mask)
             scores = torch.sigmoid(outputs['logits']).cpu().numpy()
-            predictions = (scores > 0.5).astype(int)
+            predictions = (scores > threshold).astype(int)
             
             all_scores.append(scores)
             all_predictions.append(predictions)
@@ -88,6 +89,7 @@ def evaluate(
     fmax, fmax_threshold = compute_fmax(all_labels, all_scores)
     metrics['fmax'] = fmax
     metrics['fmax_threshold'] = fmax_threshold
+    metrics['threshold'] = threshold
     
     # Get GO term names
     idx_to_go = {int(k): v for k, v in config['idx_to_go'].items()}
@@ -114,16 +116,19 @@ def main():
     parser.add_argument("--model-name", type=str, 
                         default="facebook/esm2_t33_650M_UR50D")
     parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument("--threshold", type=float, default=0.5,
+                        help="Decision threshold for binarizing predicted probabilities")
     parser.add_argument("--output", type=str, help="Output JSON file for results")
-    
+
     args = parser.parse_args()
-    
+
     results = evaluate(
         checkpoint_path=args.checkpoint,
         data_dir=args.data_dir,
         model_type=args.model_type,
         model_name=args.model_name,
-        batch_size=args.batch_size
+        batch_size=args.batch_size,
+        threshold=args.threshold
     )
     
     if args.output:

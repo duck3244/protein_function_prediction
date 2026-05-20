@@ -42,6 +42,8 @@ class ProteinFunctionPredictor:
         self.go_to_idx = self.config['go_to_idx']
         self.idx_to_go = {int(k): v for k, v in self.config['idx_to_go'].items()}
         self.num_labels = self.config['num_labels']
+        self.best_f1 = checkpoint.get('best_f1')
+        self.best_epoch = checkpoint.get('best_epoch')
         
         # Load model
         self.model = get_model(
@@ -153,8 +155,12 @@ class ProteinFunctionPredictor:
         
         # Predict
         with torch.no_grad():
-            outputs = self.model(input_ids, attention_mask)
-            scores = torch.sigmoid(outputs['logits']).squeeze(0).cpu().numpy()
+            if self.device.type == "cuda":
+                with torch.autocast("cuda"):
+                    outputs = self.model(input_ids, attention_mask)
+            else:
+                outputs = self.model(input_ids, attention_mask)
+            scores = torch.sigmoid(outputs['logits']).squeeze(0).float().cpu().numpy()
         
         # Get predictions
         predictions = []
@@ -220,8 +226,12 @@ class ProteinFunctionPredictor:
             
             # Predict
             with torch.no_grad():
-                outputs = self.model(input_ids, attention_mask)
-                scores = torch.sigmoid(outputs['logits']).cpu().numpy()
+                if self.device.type == "cuda":
+                    with torch.autocast("cuda"):
+                        outputs = self.model(input_ids, attention_mask)
+                else:
+                    outputs = self.model(input_ids, attention_mask)
+                scores = torch.sigmoid(outputs['logits']).float().cpu().numpy()
             
             # Process each prediction
             for j, (protein_id, _) in enumerate(batch):

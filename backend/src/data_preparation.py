@@ -562,10 +562,16 @@ class GOOntologyProcessor:
         return namespace_map
     
     def get_ancestors(self, term_id: str) -> Set[str]:
-        """Get all ancestor terms (for propagation)."""
+        """Get all GO ancestor terms (more general parents up to the root).
+
+        obonet stores edges in the child -> parent direction, so the GO
+        ancestors of a term correspond to NetworkX *descendants* in this
+        graph orientation.
+        """
+        if term_id not in self.graph:
+            return set()
         try:
-            ancestors = nx.ancestors(self.graph, term_id)
-            return ancestors
+            return nx.descendants(self.graph, term_id)
         except nx.NetworkXError:
             return set()
     
@@ -604,48 +610,76 @@ class DataProcessor:
         annotations_file: str,
         output_prefix: str,
         max_seq_length: int = 512,
-        min_go_count: int = 5
+        min_go_count: int = 5,
+        propagate: bool = True
     ) -> Dict:
         """
         Create train/val/test datasets from sequences and annotations.
+
+        When ``propagate`` is True (default, matches CAFA convention), each
+        protein's leaf GO annotations are expanded with all ancestor terms via
+        the GO DAG before label vectors are built. Requires ``load_go_ontology``
+        to have been called.
         """
         print("Loading sequences...")
         sequences = self._load_sequences(sequences_file)
-        
+
         print("Loading annotations...")
         annotations = self._load_annotations(annotations_file)
-        
+
         # Filter proteins with valid annotations
         valid_proteins = set(sequences.keys()) & set(annotations.keys())
         print(f"Found {len(valid_proteins)} proteins with both sequence and annotations")
-        
-        # Collect all GO terms and count frequencies
+
+        if propagate and self.go_processor is None:
+            raise RuntimeError(
+                "propagate=True requires GO ontology to be loaded first via "
+                "load_go_ontology(...)."
+            )
+
+        # Optionally propagate each protein's leaf annotations up the GO DAG so
+        # ancestor terms become positive labels too (true-path rule).
+        propagated_annotations: Dict[str, Set[str]] = {}
+        for protein_id in valid_proteins:
+            leaf_terms = [go_id for go_id, _ in annotations[protein_id]]
+            if propagate:
+                expanded = self.go_processor.propagate_annotations(leaf_terms)
+            else:
+                expanded = set(leaf_terms)
+            propagated_annotations[protein_id] = expanded
+
+        if propagate:
+            n_leaf = sum(len(annotations[p]) for p in valid_proteins)
+            n_prop = sum(len(propagated_annotations[p]) for p in valid_proteins)
+            print(f"GO propagation: {n_leaf} leaf annotations -> {n_prop} after ancestor expansion")
+
+        # Collect all (propagated) GO terms and count frequencies
         go_counts = defaultdict(int)
         for protein_id in valid_proteins:
-            for go_id, _ in annotations[protein_id]:
+            for go_id in propagated_annotations[protein_id]:
                 go_counts[go_id] += 1
-        
+
         # Filter GO terms by minimum count
         valid_go_terms = {go for go, count in go_counts.items() if count >= min_go_count}
         print(f"Selected {len(valid_go_terms)} GO terms with >= {min_go_count} annotations")
-        
+
         # Create term to index mapping
         go_to_idx = {go: idx for idx, go in enumerate(sorted(valid_go_terms))}
         idx_to_go = {idx: go for go, idx in go_to_idx.items()}
-        
+
         # Prepare data samples
         samples = []
         for protein_id in valid_proteins:
             seq = sequences[protein_id]
             if len(seq) > max_seq_length:
                 seq = seq[:max_seq_length]
-            
-            # Create multi-hot label vector
+
+            # Create multi-hot label vector from the propagated annotation set
             labels = [0] * len(go_to_idx)
-            for go_id, _ in annotations[protein_id]:
+            for go_id in propagated_annotations[protein_id]:
                 if go_id in go_to_idx:
                     labels[go_to_idx[go_id]] = 1
-            
+
             if sum(labels) > 0:  # Only include if has at least one valid annotation
                 samples.append({
                     'protein_id': protein_id,
@@ -719,6 +753,9 @@ def main():
     parser.add_argument("--data-dir", type=str, default="data", help="Data directory")
     parser.add_argument("--max-seq-length", type=int, default=512, help="Maximum sequence length")
     parser.add_argument("--min-go-count", type=int, default=2, help="Minimum GO term count")
+    parser.add_argument("--no-propagate", action="store_true",
+                        help="Disable GO ancestor propagation (CAFA-style true-path rule). "
+                             "Default is propagation enabled.")
     args = parser.parse_args()
     
     # Download data
@@ -746,7 +783,8 @@ def main():
         str(anno_file),
         "protein_go",
         max_seq_length=args.max_seq_length,
-        min_go_count=args.min_go_count
+        min_go_count=args.min_go_count,
+        propagate=not args.no_propagate
     )
     
     print("\n" + "=" * 50)

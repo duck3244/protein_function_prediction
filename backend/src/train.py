@@ -15,7 +15,7 @@ import torch
 import torch.nn as nn
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR, OneCycleLR
-from torch.cuda.amp import autocast, GradScaler
+from torch.amp import autocast, GradScaler
 from tqdm import tqdm
 import numpy as np
 
@@ -74,8 +74,9 @@ class Trainer:
             eta_min=learning_rate * 0.01
         )
         
-        # Mixed precision scaler
-        self.scaler = GradScaler() if self.use_fp16 else None
+        # Mixed precision scaler (torch.amp API; device kind required since torch 2.4)
+        self.amp_device = self.device.type
+        self.scaler = GradScaler(self.amp_device) if self.use_fp16 else None
         
         # Best model tracking
         self.best_f1 = 0.0
@@ -165,30 +166,33 @@ class Trainer:
         self.optimizer.zero_grad()
         
         progress_bar = tqdm(self.train_loader, desc="Training")
-        
+        num_steps = len(self.train_loader)
+
         for step, batch in enumerate(progress_bar):
             # Move to device
             input_ids = batch['input_ids'].to(self.device)
             attention_mask = batch['attention_mask'].to(self.device)
             labels = batch['labels'].to(self.device)
-            
+
             # Forward pass with mixed precision
             if self.use_fp16:
-                with autocast():
+                with autocast(self.amp_device):
                     outputs = self.model(input_ids, attention_mask, labels)
                     loss = outputs['loss'] / self.gradient_accumulation_steps
-                
+
                 self.scaler.scale(loss).backward()
             else:
                 outputs = self.model(input_ids, attention_mask, labels)
                 loss = outputs['loss'] / self.gradient_accumulation_steps
                 loss.backward()
-            
+
             total_loss += outputs['loss'].item()
             num_batches += 1
-            
-            # Gradient accumulation
-            if (step + 1) % self.gradient_accumulation_steps == 0:
+
+            # Flush optimizer on the accumulation boundary OR on the last batch
+            # so the epoch's tail gradients aren't dropped.
+            is_last_batch = (step + 1) == num_steps
+            if (step + 1) % self.gradient_accumulation_steps == 0 or is_last_batch:
                 if self.use_fp16:
                     self.scaler.unscale_(self.optimizer)
                     torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
@@ -219,7 +223,7 @@ class Trainer:
             labels = batch['labels'].to(self.device)
             
             if self.use_fp16:
-                with autocast():
+                with autocast(self.amp_device):
                     outputs = self.model(input_ids, attention_mask, labels)
             else:
                 outputs = self.model(input_ids, attention_mask, labels)

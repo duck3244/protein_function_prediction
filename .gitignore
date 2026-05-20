@@ -160,3 +160,11 @@ outputs/evaluation_results.json
 outputs/final_model.pt
 outputs/training_history.json
 .claude/settings.local.json
+
+# Backend-relocated data/artifacts
+backend/data/go-basic.obo
+backend/data/processed/
+backend/data/processed.leaf_only_backup/
+backend/outputs/*.pt
+backend/outputs/*.json
+backend/outputs/*.log
